@@ -1,0 +1,63 @@
+data:
+  tickers:
+    gold: "GLD"
+    silver: "SLV"
+  fred_series:
+    risk_free: "DTB3"
+  start_date: "2006-01-01"
+  end_date: null
+  cache_dir: "data"
+  cache_format: "parquet"
+
+spread:
+  ols_window: 252
+  zscore_window: 252
+  coint_alpha: 0.05
+
+fair_value:
+  lookbacks: [126, 252, 756]
+
+backtest_etf:
+  entry_z: 2.0
+  exit_z: 0.0
+  stop_z: 4.0
+  time_stop_days: 60
+  initial_capital: 100000.0
+
+options:
+  vol_source:
+    gold: "GVZ"
+    silver: "realized"
+  realized_vol_window: 30
+  vol_premium_multiplier: 1.15
+  min_dte: 14
+  max_dte: 45
+
+strategy:
+  expiry_dte: 30
+  expiry_min_dte: 14
+  expiry_max_dte: 45
+  entry_z_threshold: 2.0
+  position_size_usd: 10000.0
+  use_fair_value_method: "regression"
+  use_fair_value_lookback: 252
+
+variants:
+  halflife_expiry_min_dte: 60
+  halflife_expiry_max_dte: 120
+  breakeven_min_expected_move: 1.0
+
+walk_forward:
+  train_window_days: 756
+  test_window_days: 252
+  step_days: 63
+
+costs:
+  options_bid_ask_pct: 0.02
+  etf_slippage_pct: 0.001
+  commission_per_contract: 0.65
+  commission_per_etf_share: 0.005
+
+report:
+  output_path: "reports/report.html"
+  theme: "light"

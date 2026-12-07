@@ -1,0 +1,15 @@
+data/
+__pycache__/
+*.pyc
+*.pyo
+.env
+.venv
+venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+reports/*.html
+reports/*.png
+*.parquet
+.DS_Store

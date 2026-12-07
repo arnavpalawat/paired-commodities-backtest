@@ -38,7 +38,7 @@ class BaseVariant(ABC):
         fair_values: pd.DataFrame,
         risk_free: pd.Series,
         cfg: dict,
-        gvz: Optional[pd.Series] = None,
+        ovx: Optional[pd.Series] = None,
         cost_model=None,
     ) -> tuple[pd.DataFrame, list]:
         """Return (equity_curve_df, trades_list)."""
@@ -54,14 +54,14 @@ class BaseVariant(ABC):
 
 
 class VariantA(BaseVariant):
-    """Original: Silver-only short-dated vertical spreads."""
+    """Original: WTI-only short-dated vertical spreads."""
 
-    name = "A_silver_short_dated"
-    description = "Silver-only vertical spreads, 14-45 DTE"
+    name = "A_wti_short_dated"
+    description = "WTI-only vertical spreads, 14-45 DTE"
 
-    def run(self, spread_frame, prices, fair_values, risk_free, cfg, gvz=None, cost_model=None):
+    def run(self, spread_frame, prices, fair_values, risk_free, cfg, ovx=None, cost_model=None):
         return run_strategy(
-            spread_frame, prices, fair_values, risk_free, cfg, gvz, cost_model
+            spread_frame, prices, fair_values, risk_free, cfg, ovx, cost_model
         )
 
     def compute_metrics(self, equity_curve, trades, risk_free):
@@ -72,71 +72,71 @@ class VariantB(BaseVariant):
     """Both legs as option spreads, sized by hedge ratio."""
 
     name = "B_both_legs_options"
-    description = "GLD and SLV vertical spreads, hedge-ratio sized"
+    description = "BZ and CL vertical spreads, hedge-ratio sized"
 
-    def run(self, spread_frame, prices, fair_values, risk_free, cfg, gvz=None, cost_model=None):
-        # Run SLV leg (same as variant A)
-        eq_slv, trades_slv = run_strategy(
-            spread_frame, prices, fair_values, risk_free, cfg, gvz, cost_model
+    def run(self, spread_frame, prices, fair_values, risk_free, cfg, ovx=None, cost_model=None):
+        # Run CL leg (same as variant A)
+        eq_cl, trades_cl = run_strategy(
+            spread_frame, prices, fair_values, risk_free, cfg, ovx, cost_model
         )
 
-        # Run GLD hedge leg: for each SLV trade, create an opposing GLD spread
+        # Run BZ hedge leg: for each CL trade, create an opposing BZ spread
         strat_cfg = cfg["strategy"]
         capital = cfg["backtest_etf"]["initial_capital"]
-        gld_trades = []
+        bz_trades = []
 
-        for t in trades_slv:
+        for t in trades_cl:
             if not t.closed:
                 continue
             beta = spread_frame["beta"].loc[t.fill_date] if t.fill_date in spread_frame.index else 0.5
-            gld_price = prices["GLD"].loc[t.fill_date] if t.fill_date in prices.index else 150.0
-            vol, vol_src = get_volatility(prices, t.fill_date, "GLD", cfg, gvz)
+            bz_price = prices["BZ"].loc[t.fill_date] if t.fill_date in prices.index else 70.0
+            vol, vol_src = get_volatility(prices, t.fill_date, "BZ", cfg, ovx)
             rf = t.risk_free_used
 
-            # Opposite direction on GLD
+            # Opposite direction on BZ
             if t.direction == "bull_call":
-                gld_direction = "bear_put"
-                gld_k_long = select_strike(gld_price)
-                gld_k_short = select_strike(gld_price * 0.98)  # 2% below
+                bz_direction = "bear_put"
+                bz_k_long = select_strike(bz_price)
+                bz_k_short = select_strike(bz_price * 0.98)  # 2% below
             else:
-                gld_direction = "bull_call"
-                gld_k_long = select_strike(gld_price)
-                gld_k_short = select_strike(gld_price * 1.02)  # 2% above
+                bz_direction = "bull_call"
+                bz_k_long = select_strike(bz_price)
+                bz_k_short = select_strike(bz_price * 1.02)  # 2% above
 
             spread_obj = price_vertical_spread(
-                gld_price, gld_k_long, gld_k_short, t.actual_dte,
-                rf, vol, gld_direction, vol_src
+                bz_price, bz_k_long, bz_k_short, t.actual_dte,
+                rf, vol, bz_direction, vol_src
             )
 
             if spread_obj.net_debit <= 0:
                 continue
 
             # Size by hedge ratio
-            gld_size = strat_cfg["position_size_usd"] * abs(beta)
-            gld_contracts = max(1, int(gld_size / (spread_obj.net_debit * 100)))
+            bz_size = strat_cfg["position_size_usd"] * abs(beta)
+            bz_contracts = max(1, int(bz_size / (spread_obj.net_debit * 100)))
 
-            # Compute GLD P&L at expiry
-            gld_at_expiry = prices["GLD"].loc[t.expiry_date] if t.expiry_date in prices.index else gld_price
-            gld_value = compute_spread_value_at_expiry(
-                gld_at_expiry, gld_k_long, gld_k_short, gld_direction
+            # Compute BZ P&L at expiry
+            bz_at_expiry = prices["BZ"].loc[t.expiry_date] if t.expiry_date in prices.index else bz_price
+            bz_value = compute_spread_value_at_expiry(
+                bz_at_expiry, bz_k_long, bz_k_short, bz_direction
             )
-            gld_pnl = (gld_value - spread_obj.net_debit) * gld_contracts * 100
-            gld_trades.append(gld_pnl)
+            bz_pnl = (bz_value - spread_obj.net_debit) * bz_contracts * 100
+            bz_trades.append(bz_pnl)
 
-        # Adjust equity curve with GLD P&L
-        total_gld_pnl = sum(gld_trades)
-        eq = eq_slv.copy()
-        if total_gld_pnl != 0 and len(trades_slv) > 0:
-            per_trade_gld = total_gld_pnl / len(trades_slv)
-            eq["cumulative_pnl"] = eq_slv["cumulative_pnl"] + per_trade_gld * (
-                eq_slv["cumulative_pnl"] / eq_slv["cumulative_pnl"].iloc[-1]
-                if eq_slv["cumulative_pnl"].iloc[-1] != 0 else 0
+        # Adjust equity curve with BZ P&L
+        total_bz_pnl = sum(bz_trades)
+        eq = eq_cl.copy()
+        if total_bz_pnl != 0 and len(trades_cl) > 0:
+            per_trade_bz = total_bz_pnl / len(trades_cl)
+            eq["cumulative_pnl"] = eq_cl["cumulative_pnl"] + per_trade_bz * (
+                eq_cl["cumulative_pnl"] / eq_cl["cumulative_pnl"].iloc[-1]
+                if eq_cl["cumulative_pnl"].iloc[-1] != 0 else 0
             )
             eq["portfolio_value"] = capital + eq["cumulative_pnl"]
             running_max = eq["portfolio_value"].cummax()
             eq["drawdown"] = (eq["portfolio_value"] - running_max) / running_max
 
-        return eq, trades_slv
+        return eq, trades_cl
 
     def compute_metrics(self, equity_curve, trades, risk_free):
         return compute_strategy_metrics(equity_curve, trades, risk_free)
@@ -146,9 +146,9 @@ class VariantC(BaseVariant):
     """Expiry matched to rolling half-life (60-120 DTE)."""
 
     name = "C_halflife_expiry"
-    description = "Silver spreads with half-life-matched expiry (60-120 DTE)"
+    description = "WTI spreads with half-life-matched expiry (60-120 DTE)"
 
-    def run(self, spread_frame, prices, fair_values, risk_free, cfg, gvz=None, cost_model=None):
+    def run(self, spread_frame, prices, fair_values, risk_free, cfg, ovx=None, cost_model=None):
         var_cfg = cfg.get("variants", {})
         min_dte = var_cfg.get("halflife_expiry_min_dte", 60)
         max_dte = var_cfg.get("halflife_expiry_max_dte", 120)
@@ -159,7 +159,7 @@ class VariantC(BaseVariant):
         target_dte = max(min_dte, min(max_dte, target_dte))
 
         return run_strategy(
-            spread_frame, prices, fair_values, risk_free, cfg, gvz, cost_model,
+            spread_frame, prices, fair_values, risk_free, cfg, ovx, cost_model,
             expiry_min_dte=min_dte, expiry_max_dte=max_dte, expiry_dte=target_dte,
         )
 
@@ -171,22 +171,22 @@ class VariantD(BaseVariant):
     """Original + breakeven filter: skip if expected move < breakeven."""
 
     name = "D_breakeven_filter"
-    description = "Silver spreads with breakeven filter"
+    description = "WTI spreads with breakeven filter"
 
-    def run(self, spread_frame, prices, fair_values, risk_free, cfg, gvz=None, cost_model=None):
+    def run(self, spread_frame, prices, fair_values, risk_free, cfg, ovx=None, cost_model=None):
         var_cfg = cfg.get("variants", {})
         min_factor = var_cfg.get("breakeven_min_expected_move", 1.0)
 
         def breakeven_filter(trade: SpreadTrade) -> bool:
             """Entry filter: expected move must exceed breakeven."""
             T = trade.actual_dte / 365.0
-            expected_move = trade.vol_used * np.sqrt(T) * trade.slv_at_signal
+            expected_move = trade.vol_used * np.sqrt(T) * trade.cl_at_signal
             spread_width = abs(trade.k_short - trade.k_long)
-            breakeven_move = abs(trade.breakeven - trade.slv_at_signal)
+            breakeven_move = abs(trade.breakeven - trade.cl_at_signal)
             return expected_move > breakeven_move * min_factor
 
         return run_strategy(
-            spread_frame, prices, fair_values, risk_free, cfg, gvz, cost_model,
+            spread_frame, prices, fair_values, risk_free, cfg, ovx, cost_model,
             entry_filter=breakeven_filter,
         )
 
@@ -195,12 +195,12 @@ class VariantD(BaseVariant):
 
 
 class VariantE(BaseVariant):
-    """Classic ETF pairs trade baseline (no options)."""
+    """Classic futures pairs trade baseline (no options)."""
 
-    name = "E_etf_baseline"
-    description = "Classic Bamberger ETF pairs trade"
+    name = "E_futures_baseline"
+    description = "Classic Bamberger futures pairs trade"
 
-    def run(self, spread_frame, prices, fair_values, risk_free, cfg, gvz=None, cost_model=None):
+    def run(self, spread_frame, prices, fair_values, risk_free, cfg, ovx=None, cost_model=None):
         return run_etf_backtest(spread_frame, prices, cfg)
 
     def compute_metrics(self, equity_curve, trades, risk_free):
@@ -216,7 +216,7 @@ def run_all_variants(
     fair_values: pd.DataFrame,
     risk_free: pd.Series,
     cfg: dict,
-    gvz: Optional[pd.Series] = None,
+    ovx: Optional[pd.Series] = None,
     cost_model=None,
 ) -> dict[str, tuple[pd.DataFrame, list, dict]]:
     """Run all 5 variants. Returns {name: (equity_curve, trades, metrics)}."""
@@ -226,7 +226,7 @@ def run_all_variants(
         log.info(f"Running variant {variant.name}...")
         try:
             eq, trades = variant.run(
-                spread_frame, prices, fair_values, risk_free, cfg, gvz, cost_model
+                spread_frame, prices, fair_values, risk_free, cfg, ovx, cost_model
             )
             metrics = variant.compute_metrics(eq, trades, risk_free)
             results[variant.name] = (eq, trades, metrics)

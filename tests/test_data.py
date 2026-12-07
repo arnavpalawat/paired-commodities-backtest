@@ -23,8 +23,8 @@ def sample_prices():
     dates = pd.bdate_range("2020-01-01", periods=100)
     return pd.DataFrame(
         {
-            "GLD": np.random.uniform(150, 180, 100),
-            "SLV": np.random.uniform(20, 30, 100),
+            "BZ": np.random.uniform(70, 80, 100),
+            "CL": np.random.uniform(65, 75, 100),
         },
         index=dates,
     )
@@ -47,7 +47,7 @@ def test_load_config():
     assert "data" in cfg
     assert "spread" in cfg
     assert "options" in cfg
-    assert cfg["data"]["tickers"]["gold"] == "GLD"
+    assert cfg["data"]["tickers"]["brent"] == "BZ=F"
 
 
 def test_validate_detects_nan_gap(sample_prices):
@@ -55,7 +55,7 @@ def test_validate_detects_nan_gap(sample_prices):
     sample_prices.iloc[10, 0] = np.nan
     issues = validate_prices(sample_prices)
     assert len(issues["gaps"]) >= 1
-    assert issues["gaps"][0][1] == "GLD"
+    assert issues["gaps"][0][1] == "BZ"
 
 
 def test_validate_clean_data(sample_prices):
@@ -130,11 +130,11 @@ def test_stale_price_detection():
     dates = pd.bdate_range("2020-01-01", periods=20)
     prices = pd.DataFrame(
         {
-            "GLD": [100.0] * 20,  # all same = stale
-            "SLV": np.arange(20, dtype=float) + 20,
+            "BZ": [100.0] * 20,  # all same = stale
+            "CL": np.arange(20, dtype=float) + 65,
         },
         index=dates,
     )
     issues = validate_prices(prices)
     assert len(issues["stale_prices"]) > 0
-    assert all(t == "GLD" for _, t in issues["stale_prices"])
+    assert all(t == "BZ" for _, t in issues["stale_prices"])

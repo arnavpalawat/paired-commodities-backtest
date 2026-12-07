@@ -64,7 +64,7 @@ def build_convergence_plot(spread_frame: pd.DataFrame) -> str:
     """Plotly chart showing z-score and half-life over time."""
     fig = make_subplots(
         rows=2, cols=1,
-        subplot_titles=("Z-Score of Gold/Silver Spread", "Rolling Half-Life (Days)"),
+        subplot_titles=("Z-Score of WTI/Brent Spread", "Rolling Half-Life (Days)"),
         shared_xaxes=True,
         vertical_spacing=0.12,
     )
@@ -139,30 +139,30 @@ def build_metrics_table(comparison_df: pd.DataFrame) -> str:
 
 
 def build_convergence_analysis(results: dict) -> str:
-    """Analyze which leg did the converging: did silver move to gold, or gold to silver?"""
+    """Analyze which leg did the converging: did WTI move to Brent, or Brent to WTI?"""
     rows = []
     for name, (eq, trades, metrics) in results.items():
         if eq is None:
             continue
         for t in trades:
-            if not hasattr(t, "slv_at_signal") or not hasattr(t, "slv_at_expiry"):
+            if not hasattr(t, "cl_at_signal") or not hasattr(t, "cl_at_expiry"):
                 continue
-            if t.slv_at_expiry is None:
+            if t.cl_at_expiry is None:
                 continue
 
-            slv_move = abs(t.slv_at_expiry - t.slv_at_signal) if hasattr(t, "slv_at_signal") else 0
-            fair_move = abs(t.fair_slv_at_signal - t.slv_at_signal) if hasattr(t, "fair_slv_at_signal") else 0
+            cl_move = abs(t.cl_at_expiry - t.cl_at_signal) if hasattr(t, "cl_at_signal") else 0
+            fair_move = abs(t.fair_cl_at_signal - t.cl_at_signal) if hasattr(t, "fair_cl_at_signal") else 0
             reached_fair = False
             if hasattr(t, "direction"):
                 if t.direction == "bull_call":
-                    reached_fair = t.slv_at_expiry >= t.fair_slv_at_signal
+                    reached_fair = t.cl_at_expiry >= t.fair_cl_at_signal
                 elif t.direction == "bear_put":
-                    reached_fair = t.slv_at_expiry <= t.fair_slv_at_signal
+                    reached_fair = t.cl_at_expiry <= t.fair_cl_at_signal
 
             rows.append({
                 "variant": name,
                 "direction": getattr(t, "direction", "N/A"),
-                "slv_moved_pct": slv_move / t.slv_at_signal * 100 if t.slv_at_signal else 0,
+                "cl_moved_pct": cl_move / t.cl_at_signal * 100 if t.cl_at_signal else 0,
                 "reached_fair_value": reached_fair,
             })
 
@@ -177,10 +177,10 @@ def build_convergence_analysis(results: dict) -> str:
         n = len(vdf)
         reached = vdf["reached_fair_value"].sum()
         pct = reached / n * 100 if n > 0 else 0
-        avg_move = vdf["slv_moved_pct"].mean()
+        avg_move = vdf["cl_moved_pct"].mean()
         summary_parts.append(
-            f"<li><strong>{variant}</strong>: Silver reached fair value in "
-            f"{reached}/{n} trades ({pct:.0f}%). Average SLV move: {avg_move:.1f}%.</li>"
+            f"<li><strong>{variant}</strong>: WTI reached fair value in "
+            f"{reached}/{n} trades ({pct:.0f}%). Average CL move: {avg_move:.1f}%.</li>"
         )
 
     return "<ul>" + "\n".join(summary_parts) + "</ul>"
@@ -191,7 +191,7 @@ REPORT_TEMPLATE = """<!DOCTYPE html>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Gold/Silver Pairs Trading Backtest</title>
+    <title>WTI/Brent Crude Oil Pairs Trading Backtest</title>
     <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
     <style>
         body {
@@ -239,7 +239,7 @@ REPORT_TEMPLATE = """<!DOCTYPE html>
     </style>
 </head>
 <body>
-    <h1>Gold/Silver Pairs Trading Backtest</h1>
+    <h1>WTI/Brent Crude Oil Pairs Trading Backtest</h1>
     <p class="meta">Generated: {{ generated_at }} | Data: {{ data_start }} to {{ data_end }} | {{ data_days }} trading days</p>
 
     <h2>1. What This Means</h2>
@@ -253,14 +253,14 @@ REPORT_TEMPLATE = """<!DOCTYPE html>
     </div>
     {% endif %}
 
-    <h2>2. How Tightly Gold and Silver Are Tied</h2>
+    <h2>2. How Tightly WTI and Brent Are Tied</h2>
     <p>{{ coint_text }}</p>
     {{ convergence_plot | safe }}
 
     <h2>3. Strategy Comparison</h2>
     {{ metrics_table | safe }}
 
-    <h2>4. How Often Silver Reached Fair Value Before Expiry</h2>
+    <h2>4. How Often WTI Reached Fair Value Before Expiry</h2>
     {{ convergence_analysis | safe }}
 
     <h2>5. Equity Curves</h2>
@@ -325,7 +325,7 @@ def render_report(
             s = summarize_walk_forward(wf_df)
             wf_summary += (
                 f"<p><strong>{name}</strong>: Mean Sharpe {s['mean_sharpe']:.2f} "
-                f"(±{s['std_sharpe']:.2f}), "
+                f"(+/-{s['std_sharpe']:.2f}), "
                 f"{s['pct_profitable_windows']:.0%} profitable windows, "
                 f"Mean max drawdown {s['mean_max_drawdown']:.2%}.</p>"
             )

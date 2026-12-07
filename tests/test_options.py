@@ -16,7 +16,7 @@ from src.options import (
 
 
 def test_bs_atm_call_known_value():
-    """S=100, K=100, T=1.0, r=0.05, sigma=0.2 → ~10.4506."""
+    """S=100, K=100, T=1.0, r=0.05, sigma=0.2 -> ~10.4506."""
     price = black_scholes_price(100, 100, 1.0, 0.05, 0.2, "call")
     assert abs(price - 10.4506) < 0.01
 
@@ -105,46 +105,46 @@ def test_select_expiry_in_range():
 
 def test_vol_source_flag_propagates():
     """OptionPrice carries the vol_source label."""
-    opt = price_option(100, 100, 30, 0.05, 0.2, "call", vol_source="GVZ")
-    assert opt.vol_source == "GVZ"
+    opt = price_option(100, 100, 30, 0.05, 0.2, "call", vol_source="OVX")
+    assert opt.vol_source == "OVX"
 
 
 def test_get_volatility_realized_fallback():
-    """When no GVZ data, falls back to realized vol."""
+    """When no OVX data, falls back to realized vol."""
     dates = pd.bdate_range("2020-01-01", periods=60)
     np.random.seed(42)
     prices = pd.DataFrame(
         {
-            "GLD": 150 + np.cumsum(np.random.normal(0, 1, 60)),
-            "SLV": 25 + np.cumsum(np.random.normal(0, 0.5, 60)),
+            "BZ": 75 + np.cumsum(np.random.normal(0, 1, 60)),
+            "CL": 70 + np.cumsum(np.random.normal(0, 0.5, 60)),
         },
         index=dates,
     )
     cfg = {
-        "data": {"tickers": {"gold": "GLD", "silver": "SLV"}},
+        "data": {"tickers": {"brent": "BZ=F", "wti": "CL=F"}},
         "options": {"realized_vol_window": 30, "vol_premium_multiplier": 1.15},
     }
-    vol, source = get_volatility(prices, dates[50], "SLV", cfg, gvz=None)
+    vol, source = get_volatility(prices, dates[50], "CL", cfg, ovx=None)
     assert source == "realized"
     assert vol > 0
 
 
-def test_get_volatility_gvz_for_gold():
-    """When GVZ available, gold uses GVZ directly."""
+def test_get_volatility_ovx_for_brent():
+    """When OVX available, brent uses OVX directly."""
     dates = pd.bdate_range("2020-01-01", periods=60)
     np.random.seed(42)
     prices = pd.DataFrame(
         {
-            "GLD": 150 + np.cumsum(np.random.normal(0, 1, 60)),
-            "SLV": 25 + np.cumsum(np.random.normal(0, 0.5, 60)),
+            "BZ": 75 + np.cumsum(np.random.normal(0, 1, 60)),
+            "CL": 70 + np.cumsum(np.random.normal(0, 0.5, 60)),
         },
         index=dates,
     )
-    gvz = pd.Series(20.0, index=dates, name="GVZ")  # 20% vol
+    ovx = pd.Series(20.0, index=dates, name="OVX")  # 20% vol
     cfg = {
-        "data": {"tickers": {"gold": "GLD", "silver": "SLV"}},
+        "data": {"tickers": {"brent": "BZ=F", "wti": "CL=F"}},
         "options": {"realized_vol_window": 30, "vol_premium_multiplier": 1.15},
     }
-    vol, source = get_volatility(prices, dates[50], "GLD", cfg, gvz=gvz)
-    assert source == "GVZ"
+    vol, source = get_volatility(prices, dates[50], "BZ", cfg, ovx=ovx)
+    assert source == "OVX"
     assert abs(vol - 0.20) < 1e-10

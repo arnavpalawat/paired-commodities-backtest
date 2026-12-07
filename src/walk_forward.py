@@ -96,7 +96,11 @@ def run_walk_forward(
         p_test = prices.loc[mask]
         fv_test = fair_values.loc[mask]
         rf_test = risk_free.loc[mask] if mask.any() else risk_free.iloc[:0]
-        gvz_test = gvz.loc[mask] if gvz is not None and mask.any() else None
+        if gvz is not None and mask.any():
+            gvz_mask = (gvz.index >= w.test_start) & (gvz.index <= w.test_end)
+            gvz_test = gvz.loc[gvz_mask] if gvz_mask.any() else None
+        else:
+            gvz_test = None
 
         if len(sf_test) < 20:
             continue

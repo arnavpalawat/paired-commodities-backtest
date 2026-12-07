@@ -19,10 +19,10 @@ def synthetic_prices():
     np.random.seed(42)
     n = 500
     dates = pd.bdate_range("2018-01-01", periods=n)
-    gld_log = np.cumsum(np.random.normal(0, 0.01, n)) + 5.0
-    slv_log = 0.5 * gld_log + 3.0 + np.random.normal(0, 0.02, n)
+    bz_log = np.cumsum(np.random.normal(0, 0.01, n)) + 4.25
+    cl_log = 0.5 * bz_log + 2.0 + np.random.normal(0, 0.02, n)
     return pd.DataFrame(
-        {"GLD": np.exp(gld_log), "SLV": np.exp(slv_log)},
+        {"BZ": np.exp(bz_log), "CL": np.exp(cl_log)},
         index=dates,
     )
 
@@ -72,17 +72,20 @@ def test_ratio_fair_value_manual():
     dates = pd.bdate_range("2020-01-01", periods=5)
     prices = pd.DataFrame(
         {
-            "GLD": [100.0, 102.0, 104.0, 103.0, 105.0],
-            "SLV": [20.0, 20.4, 20.8, 20.6, 21.0],
+            "BZ": [75.0, 76.5, 78.0, 77.25, 78.75],
+            "CL": [70.0, 71.4, 72.8, 72.1, 73.5],
         },
         index=dates,
     )
     # With lookback=3, first 2 rows are NaN
     fv = fair_value_ratio(prices, lookback=3)
-    # At row 2 (index 2): ratio = [5.0, 5.0, 5.0], mean=5.0
-    # fair = 104 / 5.0 = 20.8
+    # At row 2 (index 2): ratio = [75/70, 76.5/71.4, 78/72.8], mean ratio
+    ratio_0 = 75.0 / 70.0
+    ratio_1 = 76.5 / 71.4
+    ratio_2 = 78.0 / 72.8
+    mean_ratio = (ratio_0 + ratio_1 + ratio_2) / 3.0
+    expected = 78.0 / mean_ratio
     assert not np.isnan(fv.iloc[2])
-    expected = 104.0 / 5.0
     assert abs(fv.iloc[2] - expected) < 1e-10
 
 
@@ -91,11 +94,11 @@ def test_all_fair_values_returns_expected_columns(synthetic_prices, hedge_params
     fv = compute_all_fair_values(
         synthetic_prices, hedge_params, lookbacks=[60, 120]
     )
-    assert "fair_slv_regression" in fv.columns
-    assert "fair_slv_ratio_60d" in fv.columns
-    assert "fair_slv_ratio_120d" in fv.columns
-    assert "GLD" in fv.columns
-    assert "SLV" in fv.columns
+    assert "fair_cl_regression" in fv.columns
+    assert "fair_cl_ratio_60d" in fv.columns
+    assert "fair_cl_ratio_120d" in fv.columns
+    assert "BZ" in fv.columns
+    assert "CL" in fv.columns
 
 
 def test_summarize_fair_value(synthetic_prices, hedge_params):

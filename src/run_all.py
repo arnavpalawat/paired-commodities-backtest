@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 
 
 def main(cfg_path=None, run_wf=True, force_refresh=False):
-    """Full pipeline: data → spread → fair value → variants → costs → report."""
+    """Full pipeline: data -> spread -> fair value -> variants -> costs -> report."""
     log.info("Loading configuration...")
     cfg = load_config(cfg_path)
 
@@ -35,21 +35,22 @@ def main(cfg_path=None, run_wf=True, force_refresh=False):
     prices, risk_free = load_all_data(cfg, force_refresh=force_refresh)
     log.info(f"  {len(prices)} trading days loaded")
 
-    # Try to download GVZ for gold volatility
-    gvz = None
+    # Try to download OVX for crude oil volatility
+    ovx = None
     try:
         from src.data import download_equity_prices
         cache_dir = ROOT / cfg["data"]["cache_dir"]
         fmt = cfg["data"].get("cache_format", "parquet")
-        gvz_df = download_equity_prices(
-            ["^GVZ"], cfg["data"]["start_date"], cfg["data"].get("end_date"),
+        ovx_df = download_equity_prices(
+            ["^OVX"], cfg["data"]["start_date"], cfg["data"].get("end_date"),
             cache_dir, fmt, force_refresh,
         )
-        if "^GVZ" in gvz_df.columns:
-            gvz = gvz_df["^GVZ"]
-            log.info(f"  GVZ loaded: {len(gvz)} data points")
+        ovx_col = "OVX" if "OVX" in ovx_df.columns else "^OVX"
+        if ovx_col in ovx_df.columns:
+            ovx = ovx_df[ovx_col]
+            log.info(f"  OVX loaded: {len(ovx)} data points")
     except Exception as e:
-        log.warning(f"Could not load GVZ: {e}. Using realized vol for all assets.")
+        log.warning(f"Could not load OVX: {e}. Using realized vol for all assets.")
 
     log.info("Computing spread frame...")
     spread_frame = build_spread_frame(prices, cfg)
@@ -73,14 +74,14 @@ def main(cfg_path=None, run_wf=True, force_refresh=False):
     # Run variants without costs
     log.info("Running all variants (no costs)...")
     results_no_cost = run_all_variants(
-        spread_frame, prices, fair_values, risk_free, cfg, gvz
+        spread_frame, prices, fair_values, risk_free, cfg, ovx
     )
 
     # Run variants with costs
     log.info("Running all variants (with costs)...")
     cost_model = CostModel.from_config(cfg)
     results_with_cost = run_all_variants(
-        spread_frame, prices, fair_values, risk_free, cfg, gvz, cost_model
+        spread_frame, prices, fair_values, risk_free, cfg, ovx, cost_model
     )
 
     # Use results with costs for the main comparison
@@ -98,7 +99,7 @@ def main(cfg_path=None, run_wf=True, force_refresh=False):
             try:
                 wf_df = run_walk_forward(
                     spread_frame, prices, fair_values, risk_free, cfg,
-                    variant_factory=VariantClass, gvz=gvz, cost_model=cost_model,
+                    variant_factory=VariantClass, gvz=ovx, cost_model=cost_model,
                 )
                 wf_results[name] = wf_df
                 if not wf_df.empty:
@@ -125,7 +126,7 @@ def main(cfg_path=None, run_wf=True, force_refresh=False):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Run gold/silver pairs backtest")
+    parser = argparse.ArgumentParser(description="Run WTI/Brent crude oil pairs backtest")
     parser.add_argument("--config", default=None, help="Path to config.yaml")
     parser.add_argument("--no-walk-forward", action="store_true")
     parser.add_argument(

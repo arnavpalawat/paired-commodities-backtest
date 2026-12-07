@@ -22,13 +22,13 @@ def synthetic_prices():
     n = 500
     dates = pd.bdate_range("2018-01-01", periods=n)
 
-    # GLD: random walk
-    gld_log = np.cumsum(np.random.normal(0, 0.01, n)) + 5.0
-    # SLV: cointegrated with GLD (beta=0.5, plus noise)
-    slv_log = 0.5 * gld_log + 3.0 + np.random.normal(0, 0.02, n)
+    # BZ: random walk
+    bz_log = np.cumsum(np.random.normal(0, 0.01, n)) + 4.25
+    # CL: cointegrated with BZ (beta=0.5, plus noise)
+    cl_log = 0.5 * bz_log + 2.0 + np.random.normal(0, 0.02, n)
 
     return pd.DataFrame(
-        {"GLD": np.exp(gld_log), "SLV": np.exp(slv_log)},
+        {"BZ": np.exp(bz_log), "CL": np.exp(cl_log)},
         index=dates,
     )
 
@@ -36,8 +36,8 @@ def synthetic_prices():
 def test_compute_log_prices(synthetic_prices):
     """Log prices have expected columns."""
     log_prices = compute_log_prices(synthetic_prices)
-    assert "log_GLD" in log_prices.columns
-    assert "log_SLV" in log_prices.columns
+    assert "log_BZ" in log_prices.columns
+    assert "log_CL" in log_prices.columns
     assert len(log_prices) == len(synthetic_prices)
 
 
@@ -92,7 +92,7 @@ def test_zscore_no_lookahead(synthetic_prices):
 def test_halflife_formula():
     """Test half-life with known phi.
 
-    AR(1) coefficient = 0.9 → half_life = -ln(2)/ln(0.9) ≈ 6.58 days.
+    AR(1) coefficient = 0.9 -> half_life = -ln(2)/ln(0.9) ~ 6.58 days.
     """
     np.random.seed(42)
     n = 5000
@@ -104,7 +104,7 @@ def test_halflife_formula():
     spread_series = pd.Series(spread, index=pd.bdate_range("2000-01-01", periods=n))
     result = compute_halflife(spread_series)
 
-    expected_hl = -np.log(2) / np.log(0.9)  # ≈ 6.58
+    expected_hl = -np.log(2) / np.log(0.9)  # ~ 6.58
     assert result["mean_reverting"]
     assert abs(result["half_life_days"] - expected_hl) < 1.0
 
@@ -138,7 +138,7 @@ def test_build_spread_frame_columns(synthetic_prices):
     }
     frame = build_spread_frame(synthetic_prices, cfg=cfg)
     expected_cols = [
-        "GLD", "SLV", "log_GLD", "log_SLV",
+        "BZ", "CL", "log_BZ", "log_CL",
         "alpha", "beta", "spread", "zscore", "half_life_days",
     ]
     for col in expected_cols:

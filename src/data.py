@@ -1,4 +1,4 @@
-"""Price data download, caching, and validation for GLD, SLV, and risk-free rate."""
+"""Price data download, caching, and validation for CL (WTI), BZ (Brent), and risk-free rate."""
 
 import os
 import logging
@@ -30,6 +30,11 @@ def get_cache_path(name: str, cfg: dict) -> Path:
     return cache_dir / f"{name}.{fmt}"
 
 
+def _clean_ticker(ticker: str) -> str:
+    """Strip futures suffix (=F) for clean column names."""
+    return ticker.replace("=F", "")
+
+
 def download_equity_prices(
     tickers: list[str],
     start: str,
@@ -41,20 +46,22 @@ def download_equity_prices(
     """Download adjusted close prices for tickers via yfinance.
 
     Returns DataFrame with DatetimeIndex and one column per ticker.
+    Futures tickers (e.g. CL=F) are cleaned to short names (CL).
     Caches to cache_dir/<ticker>.<fmt>.
     """
     cache_dir.mkdir(parents=True, exist_ok=True)
     frames = {}
 
     for ticker in tickers:
-        cache_path = cache_dir / f"{ticker}.{fmt}"
+        clean_name = _clean_ticker(ticker)
+        cache_path = cache_dir / f"{clean_name}.{fmt}"
         if cache_path.exists() and not force_refresh:
-            log.info(f"Loading {ticker} from cache: {cache_path}")
+            log.info(f"Loading {clean_name} from cache: {cache_path}")
             if fmt == "parquet":
                 s = pd.read_parquet(cache_path).squeeze()
             else:
                 s = pd.read_csv(cache_path, index_col=0, parse_dates=True).squeeze()
-            frames[ticker] = s
+            frames[clean_name] = s
         else:
             log.info(f"Downloading {ticker} from yfinance...")
             df = yf.download(ticker, start=start, end=end, auto_adjust=True, progress=False)
@@ -63,7 +70,7 @@ def download_equity_prices(
             # yfinance may return MultiIndex columns; flatten
             if isinstance(df.columns, pd.MultiIndex):
                 df.columns = df.columns.get_level_values(0)
-            s = df["Close"].rename(ticker)
+            s = df["Close"].rename(clean_name)
             s.index = pd.DatetimeIndex(s.index).tz_localize(None)
             s.index.name = "Date"
             # Cache
@@ -71,7 +78,7 @@ def download_equity_prices(
                 s.to_frame().to_parquet(cache_path)
             else:
                 s.to_frame().to_csv(cache_path)
-            frames[ticker] = s
+            frames[clean_name] = s
 
     prices = pd.DataFrame(frames)
     prices.index.name = "Date"
@@ -179,7 +186,7 @@ def load_all_data(
 ) -> tuple[pd.DataFrame, pd.Series]:
     """Convenience function. Returns (prices_df, risk_free_series).
 
-    prices_df columns: ['GLD', 'SLV']
+    prices_df columns: ['BZ', 'CL']
     risk_free_series: DTB3 as decimal annualized rate, aligned to prices_df index.
     """
     if cfg is None:
@@ -191,7 +198,7 @@ def load_all_data(
     start = data_cfg["start_date"]
     end = data_cfg.get("end_date")
 
-    tickers = [data_cfg["tickers"]["gold"], data_cfg["tickers"]["silver"]]
+    tickers = [data_cfg["tickers"]["brent"], data_cfg["tickers"]["wti"]]
 
     prices = download_equity_prices(
         tickers, start, end, cache_dir, fmt, force_refresh

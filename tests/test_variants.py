@@ -20,16 +20,16 @@ def test_data():
     n = 300
     dates = pd.bdate_range("2018-01-01", periods=n)
 
-    gld_log = np.cumsum(np.random.normal(0, 0.01, n)) + 5.0
-    slv_log = 0.5 * gld_log + 3.0 + np.random.normal(0, 0.02, n)
+    bz_log = np.cumsum(np.random.normal(0, 0.01, n)) + 4.25
+    cl_log = 0.5 * bz_log + 2.0 + np.random.normal(0, 0.02, n)
 
     prices = pd.DataFrame(
-        {"GLD": np.exp(gld_log), "SLV": np.exp(slv_log)},
+        {"BZ": np.exp(bz_log), "CL": np.exp(cl_log)},
         index=dates,
     )
 
     cfg = {
-        "data": {"tickers": {"gold": "GLD", "silver": "SLV"}},
+        "data": {"tickers": {"brent": "BZ=F", "wti": "CL=F"}},
         "spread": {"ols_window": 60, "zscore_window": 60, "coint_alpha": 0.05},
         "fair_value": {"lookbacks": [60]},
         "strategy": {
@@ -87,7 +87,7 @@ def test_equity_curve_columns_present(test_data):
                 assert col in eq.columns, f"{name} missing column {col}"
 
 
-def test_variant_e_is_etf_baseline(test_data):
+def test_variant_e_is_futures_baseline(test_data):
     """VariantE wraps the ETF backtest."""
     sf, prices, fv, rf, cfg = test_data
     v = VariantE()

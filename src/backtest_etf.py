@@ -1,4 +1,4 @@
-"""Baseline ETF pairs trade: classic Bamberger long/short on GLD/SLV."""
+"""Baseline futures pairs trade: classic Bamberger long/short on BZ/CL."""
 
 import logging
 from dataclasses import dataclass
@@ -16,37 +16,37 @@ log = logging.getLogger(__name__)
 class ETFTrade:
     entry_date: pd.Timestamp       # signal day (day t)
     fill_date: pd.Timestamp        # day t+1
-    direction: int                  # +1 = long SLV / short GLD, -1 = opposite
-    slv_shares: float
-    gld_shares: float
-    slv_entry_price: float
-    gld_entry_price: float
+    direction: int                  # +1 = long CL / short BZ, -1 = opposite
+    cl_shares: float
+    bz_shares: float
+    cl_entry_price: float
+    bz_entry_price: float
     beta: float
     entry_zscore: float
     exit_date: Optional[pd.Timestamp] = None
     exit_reason: Optional[str] = None
-    slv_exit_price: Optional[float] = None
-    gld_exit_price: Optional[float] = None
+    cl_exit_price: Optional[float] = None
+    bz_exit_price: Optional[float] = None
     pnl: Optional[float] = None
 
 
 def size_etf_position(
-    slv_price: float,
-    gld_price: float,
+    cl_price: float,
+    bz_price: float,
     beta: float,
     direction: int,
     capital: float,
 ) -> tuple[float, float]:
-    """Return (slv_shares, gld_shares).
+    """Return (cl_shares, bz_shares).
 
-    SLV notional = capital / 2. GLD notional = SLV_notional * |beta|.
-    Direction: +1 = long SLV, short GLD. -1 = short SLV, long GLD.
+    CL notional = capital / 2. BZ notional = CL_notional * |beta|.
+    Direction: +1 = long CL, short BZ. -1 = short CL, long BZ.
     """
-    slv_notional = capital / 2
-    slv_shares = direction * slv_notional / slv_price
-    gld_notional = slv_notional * abs(beta)
-    gld_shares = -direction * gld_notional / gld_price  # opposite leg
-    return slv_shares, gld_shares
+    cl_notional = capital / 2
+    cl_shares = direction * cl_notional / cl_price
+    bz_notional = cl_notional * abs(beta)
+    bz_shares = -direction * bz_notional / bz_price  # opposite leg
+    return cl_shares, bz_shares
 
 
 def run_etf_backtest(
@@ -57,7 +57,7 @@ def run_etf_backtest(
     """Classic Bamberger pairs trade.
 
     Entry: |z| > entry_z. Exit: z crosses exit_z, time stop, or z-score stop.
-    Signal at day t close → fill at day t+1 close.
+    Signal at day t close -> fill at day t+1 close.
     Single position at a time.
     """
     if cfg is None:
@@ -86,23 +86,23 @@ def run_etf_backtest(
 
     for i in range(n):
         z = spread_frame["zscore"].iloc[i]
-        slv_price = prices["SLV"].iloc[i]
-        gld_price = prices["GLD"].iloc[i]
+        cl_price = prices["CL"].iloc[i]
+        bz_price = prices["BZ"].iloc[i]
 
         # Process pending entry (fill from yesterday's signal)
         if pending_entry is not None and active_trade is None:
             pe = pending_entry
-            slv_shares, gld_shares = size_etf_position(
-                slv_price, gld_price, pe["beta"], pe["direction"], capital
+            cl_shares, bz_shares = size_etf_position(
+                cl_price, bz_price, pe["beta"], pe["direction"], capital
             )
             active_trade = ETFTrade(
                 entry_date=pe["signal_date"],
                 fill_date=dates[i],
                 direction=pe["direction"],
-                slv_shares=slv_shares,
-                gld_shares=gld_shares,
-                slv_entry_price=slv_price,
-                gld_entry_price=gld_price,
+                cl_shares=cl_shares,
+                bz_shares=bz_shares,
+                cl_entry_price=cl_price,
+                bz_entry_price=bz_price,
                 beta=pe["beta"],
                 entry_zscore=pe["zscore"],
             )
@@ -112,9 +112,9 @@ def run_etf_backtest(
         # Check exits for active trade
         if active_trade is not None:
             days_in = (dates[i] - active_trade.fill_date).days
-            slv_pnl = active_trade.slv_shares * (slv_price - active_trade.slv_entry_price)
-            gld_pnl = active_trade.gld_shares * (gld_price - active_trade.gld_entry_price)
-            current_pnl = slv_pnl + gld_pnl
+            cl_pnl = active_trade.cl_shares * (cl_price - active_trade.cl_entry_price)
+            bz_pnl = active_trade.bz_shares * (bz_price - active_trade.bz_entry_price)
+            current_pnl = cl_pnl + bz_pnl
 
             exit_reason = None
 
@@ -134,8 +134,8 @@ def run_etf_backtest(
             if exit_reason:
                 active_trade.exit_date = dates[i]
                 active_trade.exit_reason = exit_reason
-                active_trade.slv_exit_price = slv_price
-                active_trade.gld_exit_price = gld_price
+                active_trade.cl_exit_price = cl_price
+                active_trade.bz_exit_price = bz_price
                 active_trade.pnl = current_pnl
                 active_trade = None
 
@@ -157,14 +157,14 @@ def run_etf_backtest(
             if z < -entry_z:
                 pending_entry = {
                     "signal_date": dates[i],
-                    "direction": 1,  # long SLV, short GLD
+                    "direction": 1,  # long CL, short BZ
                     "beta": beta,
                     "zscore": z,
                 }
             elif z > entry_z:
                 pending_entry = {
                     "signal_date": dates[i],
-                    "direction": -1,  # short SLV, long GLD
+                    "direction": -1,  # short CL, long BZ
                     "beta": beta,
                     "zscore": z,
                 }
@@ -175,11 +175,11 @@ def run_etf_backtest(
     if active_trade is not None:
         active_trade.exit_date = dates[-1]
         active_trade.exit_reason = "end_of_data"
-        active_trade.slv_exit_price = prices["SLV"].iloc[-1]
-        active_trade.gld_exit_price = prices["GLD"].iloc[-1]
-        slv_pnl = active_trade.slv_shares * (active_trade.slv_exit_price - active_trade.slv_entry_price)
-        gld_pnl = active_trade.gld_shares * (active_trade.gld_exit_price - active_trade.gld_entry_price)
-        active_trade.pnl = slv_pnl + gld_pnl
+        active_trade.cl_exit_price = prices["CL"].iloc[-1]
+        active_trade.bz_exit_price = prices["BZ"].iloc[-1]
+        cl_pnl = active_trade.cl_shares * (active_trade.cl_exit_price - active_trade.cl_entry_price)
+        bz_pnl = active_trade.bz_shares * (active_trade.bz_exit_price - active_trade.bz_entry_price)
+        active_trade.pnl = cl_pnl + bz_pnl
 
     # Build equity curve
     equity_curve = pd.DataFrame(
@@ -206,7 +206,7 @@ def compute_etf_metrics(
     trades: list[ETFTrade],
     risk_free: Optional[pd.Series] = None,
 ) -> dict:
-    """Compute performance metrics for the ETF backtest."""
+    """Compute performance metrics for the futures backtest."""
     pv = equity_curve["portfolio_value"]
     daily_returns = pv.pct_change().dropna()
 

@@ -24,7 +24,7 @@ class OptionPrice:
     gamma: float
     vega: float
     theta: float        # per calendar day
-    vol_source: str     # 'GVZ', 'GVZ_scaled', 'realized'
+    vol_source: str     # 'OVX', 'OVX_scaled', 'realized'
     intrinsic: float
     time_value: float
 
@@ -187,7 +187,7 @@ def get_volatility(
     date: pd.Timestamp,
     asset: str,
     cfg: dict,
-    gvz: Optional[pd.Series] = None,
+    ovx: Optional[pd.Series] = None,
 ) -> tuple[float, str]:
     """Return (sigma, source_label) for an asset on a date.
 
@@ -206,25 +206,25 @@ def get_volatility(
         window = prices[asset].iloc[loc - vol_window + 1 : loc + 1]
 
     log_returns = np.log(window / window.shift(1)).dropna()
-    realized_vol = log_returns.std() * np.sqrt(252) if len(log_returns) > 1 else 0.2
+    realized_vol = log_returns.std() * np.sqrt(252) if len(log_returns) > 1 else 0.3
 
-    # Try GVZ
-    if gvz is not None and date in gvz.index:
-        gvz_val = gvz.loc[date]
-        if not np.isnan(gvz_val) and gvz_val > 0:
-            if asset == "GLD" or asset == cfg["data"]["tickers"]["gold"]:
-                return gvz_val / 100.0, "GVZ"
+    # Try OVX
+    if ovx is not None and date in ovx.index:
+        ovx_val = ovx.loc[date]
+        if not np.isnan(ovx_val) and ovx_val > 0:
+            if asset == "BZ" or asset == cfg["data"]["tickers"].get("brent", "BZ=F").replace("=F", ""):
+                return ovx_val / 100.0, "OVX"
             else:
-                # Scale GVZ by realized vol ratio for silver
-                gold_ticker = cfg["data"]["tickers"]["gold"]
-                if gold_ticker in prices.columns:
-                    gold_window = prices[gold_ticker].iloc[
+                # Scale OVX by realized vol ratio for WTI
+                brent_ticker = cfg["data"]["tickers"].get("brent", "BZ=F").replace("=F", "")
+                if brent_ticker in prices.columns:
+                    brent_window = prices[brent_ticker].iloc[
                         max(0, loc - vol_window + 1) : loc + 1
                     ]
-                    gold_log_ret = np.log(gold_window / gold_window.shift(1)).dropna()
-                    gold_rv = gold_log_ret.std() * np.sqrt(252) if len(gold_log_ret) > 1 else 0.15
-                    if gold_rv > 0:
-                        scale = realized_vol / gold_rv
-                        return (gvz_val / 100.0) * scale, "GVZ_scaled"
+                    brent_log_ret = np.log(brent_window / brent_window.shift(1)).dropna()
+                    brent_rv = brent_log_ret.std() * np.sqrt(252) if len(brent_log_ret) > 1 else 0.25
+                    if brent_rv > 0:
+                        scale = realized_vol / brent_rv
+                        return (ovx_val / 100.0) * scale, "OVX_scaled"
 
     return realized_vol * multiplier, "realized"

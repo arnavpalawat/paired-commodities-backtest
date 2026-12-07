@@ -1,4 +1,4 @@
-"""Silver-only vertical spread strategy: the original pairs-to-options idea."""
+"""WTI-only vertical spread strategy: the original pairs-to-options idea."""
 
 import logging
 from dataclasses import dataclass
@@ -25,9 +25,9 @@ class SpreadTrade:
     expiry_date: pd.Timestamp
     actual_dte: int
     direction: str              # 'bull_call' or 'bear_put'
-    slv_at_signal: float
-    gld_at_signal: float
-    fair_slv_at_signal: float
+    cl_at_signal: float
+    bz_at_signal: float
+    fair_cl_at_signal: float
     zscore_at_signal: float
     k_long: float
     k_short: float
@@ -39,7 +39,7 @@ class SpreadTrade:
     max_loss: float
     breakeven: float
     num_contracts: int = 1
-    slv_at_expiry: Optional[float] = None
+    cl_at_expiry: Optional[float] = None
     spread_value_at_expiry: Optional[float] = None
     gross_pnl: Optional[float] = None
     net_pnl: Optional[float] = None
@@ -47,16 +47,16 @@ class SpreadTrade:
 
 
 def compute_spread_value_at_expiry(
-    slv_price: float,
+    cl_price: float,
     k_long: float,
     k_short: float,
     spread_type: str,
 ) -> float:
     """Intrinsic value of a vertical spread at expiry."""
     if spread_type == "bull_call":
-        return max(0, min(slv_price - k_long, k_short - k_long))
+        return max(0, min(cl_price - k_long, k_short - k_long))
     elif spread_type == "bear_put":
-        return max(0, min(k_long - slv_price, k_long - k_short))
+        return max(0, min(k_long - cl_price, k_long - k_short))
     else:
         raise ValueError(f"Unknown spread_type: {spread_type}")
 
@@ -67,7 +67,7 @@ def run_strategy(
     fair_values: pd.DataFrame,
     risk_free: pd.Series,
     cfg: Optional[dict] = None,
-    gvz: Optional[pd.Series] = None,
+    ovx: Optional[pd.Series] = None,
     cost_model=None,
     expiry_min_dte: Optional[int] = None,
     expiry_max_dte: Optional[int] = None,
@@ -76,7 +76,7 @@ def run_strategy(
 ) -> tuple[pd.DataFrame, list[SpreadTrade]]:
     """Main strategy loop.
 
-    Signal at day t close → fill at day t+1 close. Hold to expiry.
+    Signal at day t close -> fill at day t+1 close. Hold to expiry.
     Optional entry_filter: callable(spread_trade_candidate) -> bool.
     """
     if cfg is None:
@@ -94,9 +94,9 @@ def run_strategy(
 
     # Pick fair value column
     if fv_method == "regression":
-        fv_col = "fair_slv_regression"
+        fv_col = "fair_cl_regression"
     else:
-        fv_col = f"fair_slv_ratio_{fv_lookback}d"
+        fv_col = f"fair_cl_ratio_{fv_lookback}d"
 
     if fv_col not in fair_values.columns:
         raise ValueError(f"Fair value column '{fv_col}' not found. Available: {list(fair_values.columns)}")
@@ -118,28 +118,28 @@ def run_strategy(
 
     for i in range(n):
         z = spread_frame["zscore"].iloc[i]
-        slv_price = prices["SLV"].iloc[i]
-        gld_price = prices["GLD"].iloc[i]
+        cl_price = prices["CL"].iloc[i]
+        bz_price = prices["BZ"].iloc[i]
         date = dates[i]
 
         # Process pending entry
         if pending_entry is not None:
             pe = pending_entry
             # Price the spread using fill-day data
-            vol, vol_src = get_volatility(prices, date, "SLV", cfg, gvz)
+            vol, vol_src = get_volatility(prices, date, "CL", cfg, ovx)
             rf = risk_free.iloc[i] if i < len(risk_free) else 0.02
 
-            fair_slv = pe["fair_slv"]
+            fair_cl = pe["fair_cl"]
             direction = pe["direction"]
 
             if direction == "bull_call":
-                k_long = select_strike(slv_price)
-                k_short = select_strike(fair_slv)
+                k_long = select_strike(cl_price)
+                k_short = select_strike(fair_cl)
                 if k_short <= k_long:
                     k_short = k_long + 0.50
             else:  # bear_put
-                k_long = select_strike(slv_price)
-                k_short = select_strike(fair_slv)
+                k_long = select_strike(cl_price)
+                k_short = select_strike(fair_cl)
                 if k_short >= k_long:
                     k_short = k_long - 0.50
 
@@ -148,7 +148,7 @@ def run_strategy(
             )
 
             spread_obj = price_vertical_spread(
-                slv_price, k_long, k_short, actual_dte, rf, vol, direction, vol_src
+                cl_price, k_long, k_short, actual_dte, rf, vol, direction, vol_src
             )
 
             if spread_obj.net_debit <= 0:
@@ -163,9 +163,9 @@ def run_strategy(
                 expiry_date=expiry_date,
                 actual_dte=actual_dte,
                 direction=direction,
-                slv_at_signal=pe["slv_price"],
-                gld_at_signal=pe["gld_price"],
-                fair_slv_at_signal=fair_slv,
+                cl_at_signal=pe["cl_price"],
+                bz_at_signal=pe["bz_price"],
+                fair_cl_at_signal=fair_cl,
                 zscore_at_signal=pe["zscore"],
                 k_long=k_long,
                 k_short=k_short,
@@ -187,10 +187,9 @@ def run_strategy(
             # Apply costs at entry
             if cost_model:
                 from src.costs import apply_option_costs
-                cost = apply_option_costs(
-                    trade.net_debit, slv_price, num_contracts, cost_model
+                trade.net_debit = apply_option_costs(
+                    trade.net_debit, cl_price, num_contracts, cost_model
                 )
-                trade.net_debit = cost / num_contracts if num_contracts > 0 else cost
 
             trades.append(trade)
             open_trades.append(trade)
@@ -200,10 +199,10 @@ def run_strategy(
         newly_closed = []
         for t in open_trades:
             if date >= t.expiry_date:
-                # Find SLV price at expiry
-                t.slv_at_expiry = slv_price
+                # Find CL price at expiry
+                t.cl_at_expiry = cl_price
                 t.spread_value_at_expiry = compute_spread_value_at_expiry(
-                    slv_price, t.k_long, t.k_short, t.direction
+                    cl_price, t.k_long, t.k_short, t.direction
                 )
                 t.gross_pnl = (t.spread_value_at_expiry - t.net_debit) * t.num_contracts * 100
                 t.net_pnl = t.gross_pnl  # costs already applied to net_debit
@@ -219,7 +218,7 @@ def run_strategy(
         unrealized = 0
         for t in open_trades:
             current_value = compute_spread_value_at_expiry(
-                slv_price, t.k_long, t.k_short, t.direction
+                cl_price, t.k_long, t.k_short, t.direction
             )
             unrealized += (current_value - t.net_debit) * t.num_contracts * 100
 
@@ -244,26 +243,26 @@ def run_strategy(
                 pending_entry = {
                     "signal_date": date,
                     "direction": "bull_call",
-                    "slv_price": slv_price,
-                    "gld_price": gld_price,
-                    "fair_slv": fv,
+                    "cl_price": cl_price,
+                    "bz_price": bz_price,
+                    "fair_cl": fv,
                     "zscore": z,
                 }
             elif z > threshold:
                 pending_entry = {
                     "signal_date": date,
                     "direction": "bear_put",
-                    "slv_price": slv_price,
-                    "gld_price": gld_price,
-                    "fair_slv": fv,
+                    "cl_price": cl_price,
+                    "bz_price": bz_price,
+                    "fair_cl": fv,
                     "zscore": z,
                 }
 
     # Close remaining open trades at last price
     for t in open_trades:
-        t.slv_at_expiry = prices["SLV"].iloc[-1]
+        t.cl_at_expiry = prices["CL"].iloc[-1]
         t.spread_value_at_expiry = compute_spread_value_at_expiry(
-            t.slv_at_expiry, t.k_long, t.k_short, t.direction
+            t.cl_at_expiry, t.k_long, t.k_short, t.direction
         )
         t.gross_pnl = (t.spread_value_at_expiry - t.net_debit) * t.num_contracts * 100
         t.net_pnl = t.gross_pnl

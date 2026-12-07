@@ -15,11 +15,11 @@ log = logging.getLogger(__name__)
 
 
 def compute_log_prices(prices: pd.DataFrame) -> pd.DataFrame:
-    """Return DataFrame with columns ['log_GLD', 'log_SLV']."""
+    """Return DataFrame with columns ['log_BZ', 'log_CL']."""
     return pd.DataFrame(
         {
-            "log_GLD": np.log(prices["GLD"]),
-            "log_SLV": np.log(prices["SLV"]),
+            "log_BZ": np.log(prices["BZ"]),
+            "log_CL": np.log(prices["CL"]),
         },
         index=prices.index,
     )
@@ -29,13 +29,13 @@ def rolling_ols_hedge_ratio(
     log_prices: pd.DataFrame,
     window: int = 252,
 ) -> pd.DataFrame:
-    """Rolling OLS: log_SLV ~ alpha + beta * log_GLD using past `window` days.
+    """Rolling OLS: log_CL ~ alpha + beta * log_BZ using past `window` days.
 
     Returns DataFrame with columns ['alpha', 'beta'].
     First (window-1) rows are NaN. No lookahead.
     """
-    y = log_prices["log_SLV"]
-    X = sm.add_constant(log_prices["log_GLD"])
+    y = log_prices["log_CL"]
+    X = sm.add_constant(log_prices["log_BZ"])
 
     model = RollingOLS(y, X, window=window)
     result = model.fit()
@@ -49,13 +49,13 @@ def compute_spread(
     log_prices: pd.DataFrame,
     hedge_params: pd.DataFrame,
 ) -> pd.Series:
-    """spread_t = log_SLV_t - beta_t * log_GLD_t - alpha_t
+    """spread_t = log_CL_t - beta_t * log_BZ_t - alpha_t
 
     Uses same row's beta and alpha (computed from past data).
     """
     spread = (
-        log_prices["log_SLV"]
-        - hedge_params["beta"] * log_prices["log_GLD"]
+        log_prices["log_CL"]
+        - hedge_params["beta"] * log_prices["log_BZ"]
         - hedge_params["alpha"]
     )
     spread.name = "spread"
@@ -81,12 +81,12 @@ def engle_granger_full(
     log_prices: pd.DataFrame,
     alpha: float = 0.05,
 ) -> dict:
-    """Full-period Engle-Granger cointegration test (log_SLV on log_GLD).
+    """Full-period Engle-Granger cointegration test (log_CL on log_BZ).
 
     Diagnostic only — uses full dataset, NOT used in signal generation.
     """
     score, p_value, crit_values = coint(
-        log_prices["log_SLV"], log_prices["log_GLD"]
+        log_prices["log_CL"], log_prices["log_BZ"]
     )
     cointegrated = p_value < alpha
 
@@ -131,7 +131,7 @@ def rolling_cointegration(
         window_slice = log_prices.iloc[i - window : i]
         try:
             _, pv, _ = coint(
-                window_slice["log_SLV"], window_slice["log_GLD"]
+                window_slice["log_CL"], window_slice["log_BZ"]
             )
             p_values.iloc[i] = pv
             is_coint.iloc[i] = float(pv < alpha)
@@ -239,7 +239,7 @@ def build_spread_frame(
 ) -> pd.DataFrame:
     """Master function. Returns DataFrame with all spread-related columns.
 
-    Columns: ['GLD', 'SLV', 'log_GLD', 'log_SLV', 'alpha', 'beta',
+    Columns: ['BZ', 'CL', 'log_BZ', 'log_CL', 'alpha', 'beta',
               'spread', 'zscore', 'half_life_days']
     All columns respect no-lookahead (rolling windows use only past data).
     """
@@ -256,7 +256,7 @@ def build_spread_frame(
     zscore = compute_zscore(spread, window=zscore_window)
     hl = rolling_halflife(spread, window=ols_window)
 
-    frame = prices[["GLD", "SLV"]].copy()
+    frame = prices[["BZ", "CL"]].copy()
     frame = frame.join(log_prices)
     frame = frame.join(hedge_params)
     frame["spread"] = spread

@@ -12,31 +12,31 @@ from src.strategy import (
 )
 
 
-def _make_test_data(n=100, z_values=None, slv_values=None, fv_values=None):
+def _make_test_data(n=100, z_values=None, cl_values=None, fv_values=None):
     """Helper: create minimal test data with some price variation for vol."""
     dates = pd.bdate_range("2020-01-01", periods=n)
     np.random.seed(42)
-    gld = 150.0 + np.cumsum(np.random.normal(0, 0.5, n))
+    bz = 75.0 + np.cumsum(np.random.normal(0, 0.5, n))
 
-    if slv_values is None:
-        slv_values = 25.0 + np.cumsum(np.random.normal(0, 0.1, n))
+    if cl_values is None:
+        cl_values = 70.0 + np.cumsum(np.random.normal(0, 0.1, n))
     if z_values is None:
         z_values = np.zeros(n)
     if fv_values is None:
-        fv_values = slv_values + 1.0  # fair value slightly above
+        fv_values = cl_values + 1.0  # fair value slightly above
 
     spread_frame = pd.DataFrame(
         {
-            "GLD": gld, "SLV": slv_values,
-            "log_GLD": np.log(gld), "log_SLV": np.log(slv_values),
+            "BZ": bz, "CL": cl_values,
+            "log_BZ": np.log(bz), "log_CL": np.log(cl_values),
             "alpha": np.full(n, 0.5), "beta": np.full(n, 0.5),
             "spread": np.zeros(n), "zscore": z_values,
         },
         index=dates,
     )
-    prices = pd.DataFrame({"GLD": gld, "SLV": slv_values}, index=dates)
+    prices = pd.DataFrame({"BZ": bz, "CL": cl_values}, index=dates)
     fair_values = pd.DataFrame(
-        {"GLD": gld, "SLV": slv_values, "fair_slv_regression": fv_values},
+        {"BZ": bz, "CL": cl_values, "fair_cl_regression": fv_values},
         index=dates,
     )
     risk_free = pd.Series(0.02, index=dates, name="DTB3")
@@ -46,7 +46,7 @@ def _make_test_data(n=100, z_values=None, slv_values=None, fv_values=None):
 
 def _default_cfg():
     return {
-        "data": {"tickers": {"gold": "GLD", "silver": "SLV"}},
+        "data": {"tickers": {"brent": "BZ=F", "wti": "CL=F"}},
         "strategy": {
             "expiry_dte": 30,
             "expiry_min_dte": 14,
@@ -65,7 +65,7 @@ def _default_cfg():
 
 
 def test_bull_call_on_negative_zscore():
-    """Negative z → bull call spread (SLV cheap)."""
+    """Negative z -> bull call spread (CL cheap)."""
     z = np.zeros(50)
     z[5] = -2.5
     sf, prices, fv, rf = _make_test_data(50, z_values=z)
@@ -76,10 +76,10 @@ def test_bull_call_on_negative_zscore():
 
 
 def test_bear_put_on_positive_zscore():
-    """Positive z → bear put spread (SLV rich)."""
+    """Positive z -> bear put spread (CL rich)."""
     z = np.zeros(50)
     z[5] = 2.5
-    sf, prices, fv, rf = _make_test_data(50, z_values=z, fv_values=np.full(50, 24.0))
+    sf, prices, fv, rf = _make_test_data(50, z_values=z, fv_values=np.full(50, 69.0))
 
     eq, trades = run_strategy(sf, prices, fv, rf, cfg=_default_cfg())
     assert len(trades) >= 1
@@ -87,7 +87,7 @@ def test_bear_put_on_positive_zscore():
 
 
 def test_fill_date_is_next_business_day():
-    """Signal on day t → fill on day t+1."""
+    """Signal on day t -> fill on day t+1."""
     z = np.zeros(50)
     z[5] = -2.5
     sf, prices, fv, rf = _make_test_data(50, z_values=z)
@@ -100,20 +100,20 @@ def test_fill_date_is_next_business_day():
 
 def test_spread_value_at_expiry_bull_call():
     """Bull call spread value at expiry."""
-    # SLV at 28, K_long=25, K_short=27 → value = min(28-25, 27-25) = 2
-    assert compute_spread_value_at_expiry(28, 25, 27, "bull_call") == 2.0
-    # SLV at 24 → value = 0
-    assert compute_spread_value_at_expiry(24, 25, 27, "bull_call") == 0.0
-    # SLV at 26 → value = 1
-    assert compute_spread_value_at_expiry(26, 25, 27, "bull_call") == 1.0
+    # CL at 73, K_long=70, K_short=72 -> value = min(73-70, 72-70) = 2
+    assert compute_spread_value_at_expiry(73, 70, 72, "bull_call") == 2.0
+    # CL at 69 -> value = 0
+    assert compute_spread_value_at_expiry(69, 70, 72, "bull_call") == 0.0
+    # CL at 71 -> value = 1
+    assert compute_spread_value_at_expiry(71, 70, 72, "bull_call") == 1.0
 
 
 def test_spread_value_at_expiry_bear_put():
     """Bear put spread value at expiry."""
-    # SLV at 22, K_long=25, K_short=23 → value = min(25-22, 25-23) = 2
-    assert compute_spread_value_at_expiry(22, 25, 23, "bear_put") == 2.0
-    # SLV at 26 → value = 0
-    assert compute_spread_value_at_expiry(26, 25, 23, "bear_put") == 0.0
+    # CL at 67, K_long=70, K_short=68 -> value = min(70-67, 70-68) = 2
+    assert compute_spread_value_at_expiry(67, 70, 68, "bear_put") == 2.0
+    # CL at 71 -> value = 0
+    assert compute_spread_value_at_expiry(71, 70, 68, "bear_put") == 0.0
 
 
 def test_no_trade_when_z_within_threshold():

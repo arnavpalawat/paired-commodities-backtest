@@ -297,7 +297,10 @@ def compute_strategy_metrics(
 
     total_return = (pv.iloc[-1] / pv.iloc[0]) - 1
     n_years = len(pv) / 252
-    ann_return = (1 + total_return) ** (1 / n_years) - 1 if n_years > 0 else 0
+    if n_years > 0 and (1 + total_return) > 0:
+        ann_return = (1 + total_return) ** (1 / n_years) - 1
+    else:
+        ann_return = 0
 
     rf_mean = risk_free.mean() if risk_free is not None else 0.0
     excess_returns = daily_returns - rf_mean / 252
